@@ -17,6 +17,23 @@ export function useBillingSummary() {
   });
 }
 
+/** "2 months" during Black Friday, otherwise "30 days". */
+export function trialLabel(days: number) {
+  return days === 60 ? "2 months" : `${days} days`;
+}
+
+export function useTrial() {
+  const { getToken } = useAuth();
+  const q = useQuery({
+    queryKey: ["billing", "trial"],
+    queryFn: async () => billingApi.trial(await getToken()),
+    staleTime: 10 * 60_000,
+  });
+  const days = q.data?.days ?? 30;
+  return { days, label: trialLabel(days), partnerDays: q.data?.partner_days ?? 60,
+           offerEnds: q.data?.offer_ends ?? null };
+}
+
 export function usePlans() {
   const { getToken } = useAuth();
   return useQuery<Plan[]>({

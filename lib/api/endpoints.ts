@@ -1027,6 +1027,15 @@ export const voiceModelApi = {
     }),
 };
 
+// Free days a new plan starts with today: 30, or 60 with a partner code or
+// through the Black Friday offer (offer_ends set while it runs).
+export const TrialSchema = z.object({
+  days: z.number(),
+  partner_days: z.number(),
+  offer_ends: z.string().nullable(),
+});
+export type Trial = z.infer<typeof TrialSchema>;
+
 // Billing (Platform Iter 1, Phase D). summary/plans gated VIEW_BILLING;
 // checkout gated MANAGE_BILLING (owner) — all re-enforced server-side.
 export const billingApi = {
@@ -1035,6 +1044,8 @@ export const billingApi = {
       schema: BillingSummarySchema,
       token,
     }),
+  trial: (token?: string | null) =>
+    apiClient<Trial>("/api/billing/trial", { schema: TrialSchema, token }),
   plans: (token?: string | null) =>
     apiClient<Plan[]>("/api/billing/plans", {
       schema: PlansResponseSchema,

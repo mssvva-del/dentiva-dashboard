@@ -17,7 +17,7 @@ import { LoadingState, ErrorState } from "@/components/features/page-states";
 import { RequirePermission, Can } from "@/components/auth/can";
 import { PERM } from "@/lib/schemas/me";
 import { fmtCents, type Plan } from "@/lib/schemas/billing";
-import { useBillingSummary, usePlans, useStartCheckout } from "@/lib/hooks/use-billing";
+import { useBillingSummary, usePlans, useStartCheckout, useTrial } from "@/lib/hooks/use-billing";
 import { MetaPixelEvent } from "@/components/analytics/meta-pixel";
 
 export default function BillingPage() {
@@ -33,8 +33,9 @@ function Billing() {
   const plans = usePlans();
   const checkout = useStartCheckout();
   const [cycle, setCycle] = useState<"monthly" | "annual">("monthly");
-  // Partner brochure codes ("Dentlot", "DentalLab") → 30 free days instead of 15.
+  // Partner brochure codes ("Dentlot", "DentalLab") → the long trial (60 days).
   const [promo, setPromo] = useState("");
+  const trial = useTrial();
   // Back from Stripe Checkout. The session id doubles as the event id, so the
   // same trial reported later from the server is counted once.
   const [back] = useState(() =>
@@ -154,7 +155,10 @@ function Billing() {
                 className="rounded-lg border border-gray-200 px-3 py-1.5"
               />
               <span className="text-xs text-muted-foreground">
-                Your first 15 days are free — 30 with a partner code. Your card is charged only after the free days end.
+                {trial.days === trial.partnerDays
+                  ? `Your first ${trial.label} are free${trial.offerEnds ? " — Black Friday offer, start by Nov 30" : ""}.`
+                  : `Your first ${trial.label} are free — ${trial.partnerDays} days with a partner code.`}{" "}
+                Your card is charged only after the free days end.
               </span>
             </label>
             {plans.isLoading ? (

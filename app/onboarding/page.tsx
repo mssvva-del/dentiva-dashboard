@@ -23,6 +23,7 @@ import { showToast } from "@/lib/toast";
 import { billingApi, onboardingApi, type AnalyzeWebsiteResponse } from "@/lib/api/endpoints";
 import { ApiError, apiErrorDetail } from "@/lib/api/client";
 import { useOnboardingState, useBaa } from "@/lib/hooks/use-onboarding";
+import { useTrial } from "@/lib/hooks/use-billing";
 import { LoadingState } from "@/components/features/page-states";
 import { PmsInstallBlock } from "@/components/features/pms-install";
 import { FaqBlock } from "@/components/features/faq-block";
@@ -451,9 +452,10 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
   const [transfer, setTransfer] = useState(state.transfer_phone_number ?? back?.transfer ?? "");
   const [promo, setPromo] = useState("");
   const [startingTrial, setStartingTrial] = useState(false);
+  const trial = useTrial();
 
-  // The free 15 days start with a card (Sergey 05.11): Stripe holds it, nothing
-  // is charged until day 16, and the number is issued the moment it's on file.
+  // The free days start with a card (Sergey 05.11): Stripe holds it, nothing is
+  // charged until they end, and the number is issued the moment it's on file.
   async function startTrial() {
     setStartingTrial(true);
     try {
@@ -538,19 +540,19 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
                 ) : numberNeedsPlan ? (
                   <div className="mt-3 rounded-md border border-teal-200 bg-teal-50 p-3">
                     <p className="text-[13px] font-semibold text-teal-900">
-                      Start your free 15 days to get your number
+                      {trial.offerEnds ? "Black Friday: " : ""}Start your free {trial.label} to get your number
                     </p>
                     <p className="mt-1 text-[12.5px] text-teal-900/90">
                       A local number in your area code, yours alone — that&apos;s what
                       you forward your practice line to. Add a card to start: nothing
-                      is charged for 15 days, then Overflow is $299/month (400 minutes).
+                      is charged for {trial.label}, then Overflow is $299/month (400 minutes).
                       Cancel any time before then.
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <Input className="h-9 w-44" placeholder="Partner code (optional)"
                         value={promo} onChange={(e) => setPromo(e.target.value)} />
                       <Button type="button" onClick={startTrial} disabled={startingTrial}>
-                        {startingTrial ? "Opening checkout…" : "Start my free 15 days"}
+                        {startingTrial ? "Opening checkout…" : `Start my free ${trial.label}`}
                       </Button>
                       <a href="/settings/billing" className="text-[12.5px] text-teal-800 underline">
                         Other plans
