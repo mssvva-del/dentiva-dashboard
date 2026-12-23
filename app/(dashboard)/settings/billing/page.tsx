@@ -7,6 +7,9 @@
  * "Choose / change plan" actions are additionally gated by MANAGE_BILLING (owner)
  * via <Can>. Everything is re-enforced server-side. Until Stripe keys are wired,
  * checkout returns a friendly "set up by your Dentovox contact" message.
+ *
+ * With a live subscription (can_manage) the owner switches or cancels here and
+ * confirms in a dialog; without one, choosing a plan opens Stripe Checkout.
  */
 
 import { useState } from "react";
@@ -16,8 +19,11 @@ import { Button } from "@/components/ui/button";
 import { LoadingState, ErrorState } from "@/components/features/page-states";
 import { RequirePermission, Can } from "@/components/auth/can";
 import { PERM } from "@/lib/schemas/me";
-import { fmtCents, type Plan } from "@/lib/schemas/billing";
-import { useBillingSummary, usePlans, useStartCheckout, useTrial } from "@/lib/hooks/use-billing";
+import { fmtCents, switchPlanTerms, type Plan } from "@/lib/schemas/billing";
+import {
+  useBillingSummary, useManagePlan, usePlans, useStartCheckout, useTrial,
+} from "@/lib/hooks/use-billing";
+import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { MetaPixelEvent } from "@/components/analytics/meta-pixel";
 
 export default function BillingPage() {
@@ -32,7 +38,10 @@ function Billing() {
   const summary = useBillingSummary();
   const plans = usePlans();
   const checkout = useStartCheckout();
-  const [cycle, setCycle] = useState<"monthly" | "annual">("monthly");
+  const manage = useManagePlan();
+  const [switchTo, setSwitchTo] = useState<Plan | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [pickedCycle, setCycle] = useState<"monthly" | "annual" | null>(null);
   // Partner brochure codes ("Dentlot", "DentalLab") → the long trial (60 days).
   const [promo, setPromo] = useState("");
   const trial = useTrial();
@@ -47,6 +56,13 @@ function Billing() {
 
   const s = summary.data!;
   const u = s.usage;
+  // Opens on what they pay today, so "current plan" is visible without a click.
+  const cycle = pickedCycle ?? (s.can_manage && s.billing_cycle === "annual" ? "annual" : "monthly");
+  const endsOn = s.current_period_end
+    ? new Date(s.current_period_end).toLocaleDateString("en-US", {
+        month: "long", day: "numeric", year: "numeric" })
+    : null;
+  const until = endsOn ?? (s.status === "trialing" ? "your free days end" : "the end of the period you paid for");
   const pct = u.included_minutes > 0
     ? Math.min(100, Math.round((u.minutes_used / u.included_minutes) * 100))
     : 0;
@@ -82,6 +98,20 @@ function Billing() {
             <p className="text-sm text-muted-foreground">
               No plan yet — choose one below to go live on a paid plan.
             </p>
+          )}
+
+          {s.can_manage && s.cancel_at_period_end && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <span>
+                Your plan is cancelled and works until {until}. You won&apos;t be charged
+                again. Turn off call forwarding before then so callers reach your desk.
+              </span>
+              <Can permission={PERM.MANAGE_BILLING}>
+                <Button disabled={manage.isPending} onClick={() => manage.mutate({ do: "resume" })}>
+                  Keep my plan
+                </Button>
+              </Can>
+            </div>
           )}
 
           {/* Usage bar */}
@@ -130,7 +160,7 @@ function Billing() {
                     ].join(" ")}
                   >
                     {c}
-                    {c === "annual" ? " (-17%)" : ""}
+                    {c === "annual" ? " (-10%)" : ""}
                   </button>
                 ))}
               </div>
@@ -146,7 +176,7 @@ function Billing() {
                 Self-serve checkout is coming soon.
               </p>
             )}
-            <label className="mb-4 flex max-w-sm flex-col gap-1 text-sm">
+            {!s.can_manage && <label className="mb-4 flex max-w-sm flex-col gap-1 text-sm">
               <span className="font-medium text-foreground">Promo code (optional)</span>
               <input
                 value={promo}
@@ -160,7 +190,7 @@ function Billing() {
                   : `Your first ${trial.label} are free — ${trial.partnerDays} days with a partner code.`}{" "}
                 Your card is charged only after the free days end.
               </span>
-            </label>
+            </label>}
             {plans.isLoading ? (
               <LoadingState label="Loading plans…" />
             ) : (
@@ -170,21 +200,57 @@ function Billing() {
                     key={p.key}
                     plan={p}
                     cycle={cycle}
-                    current={s.plan === p.key}
-                    pending={checkout.isPending}
+                    current={s.plan === p.key && (!s.can_manage || s.billing_cycle === cycle)}
+                    pending={checkout.isPending || manage.isPending
+                      || !!(s.can_manage && s.cancel_at_period_end)}
                     onChoose={() =>
-                      checkout.mutate({
-                        plan: p.key,
-                        billing_cycle: cycle,
-                        promo_code: promo.trim() || undefined,
-                      })
+                      s.can_manage
+                        ? setSwitchTo(p)
+                        : checkout.mutate({
+                            plan: p.key,
+                            billing_cycle: cycle,
+                            promo_code: promo.trim() || undefined,
+                          })
                     }
                   />
                 ))}
               </div>
             )}
+            {s.can_manage && !s.cancel_at_period_end && (
+              <button
+                type="button"
+                className="mt-4 text-sm text-muted-foreground underline hover:text-foreground"
+                onClick={() => setCancelling(true)}
+              >
+                Cancel plan
+              </button>
+            )}
           </CardContent>
         </Card>
+        <ConfirmDialog
+          open={!!switchTo}
+          onOpenChange={(o) => !o && setSwitchTo(null)}
+          title={switchTo ? `Switch to ${switchTo.name}?` : ""}
+          description={switchTo ? switchPlanTerms(switchTo, cycle, {
+            status: s.status, billing_cycle: s.billing_cycle }) : ""}
+          confirmLabel="Switch plan"
+          cancelLabel="Keep current plan"
+          pending={manage.isPending}
+          onConfirm={() => switchTo && manage.mutate(
+            { do: "switch", plan: switchTo.key, billing_cycle: cycle },
+            { onSettled: () => setSwitchTo(null) })}
+        />
+        <ConfirmDialog
+          open={cancelling}
+          onOpenChange={setCancelling}
+          title="Cancel your plan?"
+          description={`Everything keeps working until ${until}, and your card isn't charged again. Turn off call forwarding before then, or callers won't reach your desk. You can change your mind here until that date.`}
+          confirmLabel="Cancel plan"
+          cancelLabel="Keep my plan"
+          destructive
+          pending={manage.isPending}
+          onConfirm={() => manage.mutate({ do: "cancel" }, { onSettled: () => setCancelling(false) })}
+        />
       </Can>
 
       {/* Invoices */}

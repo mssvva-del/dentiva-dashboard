@@ -31,6 +31,7 @@ import { useWaitlistList } from "@/lib/hooks/use-waitlist";
 import { useIsInternal, useCan } from "@/lib/hooks/use-me";
 import { useAdminClinics } from "@/lib/hooks/use-admin";
 import { owedCallbacks } from "@/lib/owed-callbacks";
+import { setupUnfinished } from "@/lib/schemas/onboarding";
 import { useOnboardingState } from "@/lib/hooks/use-onboarding";
 import { PERM } from "@/lib/schemas/me";
 
@@ -82,8 +83,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   // roles that can actually save it (the wizard's API requires MANAGE_SETTINGS).
   const { allowed: canManageSettings } = useCan(PERM.MANAGE_SETTINGS);
   const { data: setupState } = useOnboardingState();
-  const setupUnfinished =
-    !!setupState && !setupState.complete && setupState.status === "onboarding";
+  const showSetup = !!setupState && setupUnfinished(setupState);
 
   return (
     <nav aria-label="Primary" className="mt-2 flex flex-col gap-0.5 px-3">
@@ -161,7 +161,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       {/* Way back into the wizard after "Save & exit". Only while setup is
           unfinished (a live practice is redirected out of /onboarding, so the
           link would dead-end) and only for roles the backend lets save it. */}
-      {setupUnfinished && canManageSettings && (
+      {showSetup && canManageSettings && (
         <NavLink
           href="/onboarding"
           label="Finish setup"

@@ -37,6 +37,8 @@ import {
   CheckoutResponseSchema,
   type BillingSummary,
   type Plan,
+  SubscriptionStateSchema,
+  type SubscriptionState,
 } from "@/lib/schemas/billing";
 import {
   ClinicRowSchema,
@@ -1063,6 +1065,20 @@ export const billingApi = {
       method: "POST",
       body: data,
       token,
+    }),
+  changePlan: (
+    data: { plan: string; billing_cycle: "monthly" | "annual" }, token?: string | null,
+  ) =>
+    apiClient<SubscriptionState>("/api/billing/change-plan", {
+      schema: SubscriptionStateSchema, method: "POST", body: data, token,
+    }),
+  cancel: (token?: string | null) =>
+    apiClient<SubscriptionState>("/api/billing/cancel", {
+      schema: SubscriptionStateSchema, method: "POST", token,
+    }),
+  resume: (token?: string | null) =>
+    apiClient<SubscriptionState>("/api/billing/resume", {
+      schema: SubscriptionStateSchema, method: "POST", token,
     }),
 };
 

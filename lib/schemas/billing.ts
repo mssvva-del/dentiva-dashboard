@@ -52,8 +52,42 @@ export const BillingSummarySchema = z.object({
   invoices: z.array(InvoiceSchema),
   // Live Stripe with a full catalog. Absent on an older backend → not live.
   self_serve: z.boolean().optional(),
+  // Absent on an older backend → no cancel/switch controls, as before.
+  cancel_at_period_end: z.boolean().optional(),
+  current_period_end: z.string().nullable().optional(),
+  can_manage: z.boolean().optional(),
 });
 export type BillingSummary = z.infer<typeof BillingSummarySchema>;
+
+export const SubscriptionStateSchema = z.object({
+  plan: z.string(),
+  billing_cycle: z.string(),
+  status: z.string(),
+  cancel_at_period_end: z.boolean(),
+  current_period_end: z.string().nullable(),
+});
+export type SubscriptionState = z.infer<typeof SubscriptionStateSchema>;
+
+export type BillingCycle = "monthly" | "annual";
+
+/** What the owner agrees to before we switch the plan. Says when money moves. */
+export function switchPlanTerms(
+  plan: Pick<Plan, "included_minutes" | "monthly_price_cents" | "annual_total_cents">,
+  to: BillingCycle,
+  now: { status: string | null; billing_cycle: string | null },
+): string {
+  const price = to === "annual"
+    ? `${fmtCents(plan.annual_total_cents)} a year`
+    : `${fmtCents(plan.monthly_price_cents)} a month`;
+  const start = `You get ${plan.included_minutes} minutes a month for ${price}.`;
+  if (now.status === "trialing") {
+    return `${start} Your free days stay as they are, and nothing is charged until they end.`;
+  }
+  if (now.billing_cycle !== to) {
+    return `${start} Your card is charged today for the new ${to === "annual" ? "year" : "month"}, minus what is left of the period you already paid for.`;
+  }
+  return `${start} It starts right away. The price difference for the rest of this period is added to, or taken off, your next invoice.`;
+}
 
 export const CheckoutResponseSchema = z.object({ url: z.string() });
 

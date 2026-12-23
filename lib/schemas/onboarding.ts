@@ -58,6 +58,15 @@ export const OnboardingStateSchema = z.object({
 });
 export type OnboardingState = z.infer<typeof OnboardingStateSchema>;
 
+/**
+ * Is there setup left to do? Not just status "onboarding": signing the BAA on the
+ * Phone step makes a practice "trial", and a pilot we approved is "pilot", both
+ * with steps to go. Asking about "onboarding" alone locked them out of the wizard.
+ */
+export function setupUnfinished(s: Pick<OnboardingState, "complete" | "status">): boolean {
+  return !s.complete && ["onboarding", "trial", "pilot"].includes(s.status);
+}
+
 // Step payloads (what the client PUTs).
 export interface ClinicStepInput {
   name: string;
