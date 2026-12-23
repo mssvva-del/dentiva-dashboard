@@ -1,10 +1,10 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { billingApi } from "@/lib/api/endpoints";
 import { showToast } from "@/lib/toast";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, apiErrorDetail } from "@/lib/api/client";
 import type { BillingSummary, Plan } from "@/lib/schemas/billing";
 
 /** Billing hooks (Phase D). Server enforces VIEW_BILLING / MANAGE_BILLING. */
@@ -60,7 +60,8 @@ export function useStartCheckout() {
       if (e instanceof ApiError && e.status === 422) {
         showToast.error("That promo code isn't valid.");
       } else if (e instanceof ApiError && e.status === 409) {
-        showToast.error("Promo codes apply to a clinic's first subscription only.");
+        // Several different refusals share 409; the server says which one this is.
+        showToast.error(apiErrorDetail(e) || "That plan isn't available right now.");
       } else if (e instanceof ApiError && e.status === 503) {
         showToast.info(
           "Billing isn't set up yet — your Dentovox contact will handle your plan.",
@@ -69,5 +70,33 @@ export function useStartCheckout() {
         showToast.error("Couldn't start checkout. Please try again.");
       }
     },
+  });
+}
+
+/** The owner's own controls: switch plan, cancel, undo. Nothing here is optimistic;
+ *  it is money, so the page shows a change only once the server confirms it. */
+export function useManagePlan() {
+  const { getToken } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      v: { do: "cancel" | "resume" } | { do: "switch"; plan: string; billing_cycle: "monthly" | "annual" },
+    ) => {
+      const token = await getToken();
+      if (v.do === "switch") {
+        return billingApi.changePlan({ plan: v.plan, billing_cycle: v.billing_cycle }, token);
+      }
+      return v.do === "cancel" ? billingApi.cancel(token) : billingApi.resume(token);
+    },
+    onSuccess: (_res, v) => {
+      showToast.success(
+        v.do === "switch" ? "Your plan is switched."
+          : v.do === "cancel" ? "Your plan is cancelled. You won't be charged again."
+          : "Your plan stays on.");
+    },
+    onError: (e) => showToast.error(
+      apiErrorDetail(e) || "We couldn't confirm the change. Try again in a minute."),
+    // After a failure too: a timeout may have gone through on Stripe's side.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["billing", "summary"] }),
   });
 }

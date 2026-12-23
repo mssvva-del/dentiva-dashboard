@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { setupUnfinished } from "@/lib/schemas/onboarding";
 import { useOnboardingState } from "@/lib/hooks/use-onboarding";
 import { isSetupSnoozed } from "@/lib/setup-snooze";
 
@@ -23,7 +24,7 @@ export function OnboardingRedirect() {
   const { data } = useOnboardingState();
 
   useEffect(() => {
-    if (data && !data.complete && data.status === "onboarding" && !isSetupSnoozed()) {
+    if (data && data.status !== "pilot" && setupUnfinished(data) && !isSetupSnoozed()) {
       router.replace("/onboarding");
     }
   }, [data, router]);

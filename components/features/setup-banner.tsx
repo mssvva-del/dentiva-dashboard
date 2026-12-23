@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useOnboardingState } from "@/lib/hooks/use-onboarding";
+import { setupUnfinished } from "@/lib/schemas/onboarding";
 import { clearSetupSnooze } from "@/lib/setup-snooze";
 
 const TOTAL_STEPS = 7;
@@ -14,7 +15,7 @@ const TOTAL_STEPS = 7;
  */
 export function SetupBanner() {
   const { data } = useOnboardingState();
-  if (!data || data.complete || data.status !== "onboarding") return null;
+  if (!data || data.status === "pilot" || !setupUnfinished(data)) return null;
 
   const step = Math.min(Math.max(data.onboarding_step || 1, 1), TOTAL_STEPS);
 

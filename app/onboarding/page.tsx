@@ -22,7 +22,7 @@ import { Label } from "@/components/ui/label";
 import { showToast } from "@/lib/toast";
 import { billingApi, onboardingApi, type AnalyzeWebsiteResponse } from "@/lib/api/endpoints";
 import { ApiError, apiErrorDetail } from "@/lib/api/client";
-import { useOnboardingState, useBaa } from "@/lib/hooks/use-onboarding";
+import { useBaa, useInvalidateOnboarding, useOnboardingState } from "@/lib/hooks/use-onboarding";
 import { useTrial } from "@/lib/hooks/use-billing";
 import { LoadingState } from "@/components/features/page-states";
 import { PmsInstallBlock } from "@/components/features/pms-install";
@@ -31,7 +31,7 @@ import { CarrierForwardingGuide } from "@/components/features/carrier-forwarding
 import {
   FAQ_AGENT, FAQ_HOURS, FAQ_PHONE, FAQ_PMS, FAQ_TERMS,
 } from "@/lib/faq-content";
-import type { OnboardingState } from "@/lib/schemas/onboarding";
+import { setupUnfinished, type OnboardingState } from "@/lib/schemas/onboarding";
 
 const DAYS = [
   ["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"],
@@ -67,17 +67,23 @@ export default function OnboardingPage() {
   const [saving, setSaving] = useState(false);
   const [seeded, setSeeded] = useState(false);
 
+  // A live clinic that never signed the agreement (we set it up by hand) comes here
+  // for that one page: /onboarding?terms=1.
+  const [termsOnly] = useState(() => typeof window !== "undefined"
+    && new URLSearchParams(window.location.search).has("terms"));
+
   useEffect(() => {
     if (state && !seeded) {
+      if (termsOnly) { setSeeded(true); return; }
       // If already live, leave the wizard.
-      if (state.complete || state.status !== "onboarding") {
+      if (!setupUnfinished(state)) {
         router.replace("/");
         return;
       }
       setStep(Math.min(Math.max(state.onboarding_step || 1, 1), LAST_STEP));
       setSeeded(true);
     }
-  }, [state, seeded, router]);
+  }, [state, seeded, router, termsOnly]);
 
   // Hand the ad/utm the sign-up URL carried to the practice record, once.
   useEffect(() => {
@@ -139,6 +145,16 @@ export default function OnboardingPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (termsOnly) {
+    const leave = () => router.replace("/reactivation");
+    return (
+      <div className="mt-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <BaaStep saving={saving} onContinue={leave}
+          onSave={async (fn) => { const next = await save(fn); leave(); return next; }} />
+      </div>
+    );
   }
 
   return (
@@ -479,9 +495,12 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
   // activates with the plan. Nothing is blocked meanwhile — web calls already let
   // them hear their own receptionist.
   const [numberNeedsPlan, setNumberNeedsPlan] = useState(false);
+  // Patients can call the moment there is a number, so the agreement comes first.
+  const [numberNeedsTerms, setNumberNeedsTerms] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const refreshOnboarding = useInvalidateOnboarding();
 
-  useEffect(() => {
-    if (mode !== "forward" || aiNumber || gettingNumber) return;
+  function getNumber() {
     setGettingNumber(true);
     (async () => {
       // Straight back from Stripe, the webhook that records the card can land a
@@ -492,9 +511,12 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
           const next = await onboardingApi.provisionNumber(await getToken());
           setAiNumber(next.ai_phone_number ?? null);
           setNumberNeedsPlan(false);
+          setNumberNeedsTerms(false);
           try { sessionStorage.removeItem(PHONE_DRAFT_KEY); } catch { /* ok */ }
           break;
         } catch (e) {
+          // 403 = "sign the agreement first": it opens below.
+          setNumberNeedsTerms(e instanceof ApiError && e.status === 403);
           // 402 = "starts with your free trial", not an error to apologise for.
           if (!(e instanceof ApiError && e.status === 402)) break;
           setNumberNeedsPlan(true);
@@ -503,8 +525,28 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
       }
       setGettingNumber(false);
     })();
+  }
+
+  useEffect(() => {
+    if (mode === "forward" && !aiNumber && !gettingNumber) getNumber();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  const signTerms: SaveFn = async (fn) => {
+    setSigning(true);
+    try {
+      const next = await fn(await getToken());
+      setNumberNeedsTerms(false);
+      refreshOnboarding();
+      getNumber();
+      return next;
+    } catch (e) {
+      showToast.error(apiErrorDetail(e) || "Couldn't save your signature. Please try again.");
+      throw e;
+    } finally {
+      setSigning(false);
+    }
+  };
 
   return (
     <div>
@@ -536,6 +578,11 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
                 ) : gettingNumber ? (
                   <p className="mt-2 text-xs text-muted-foreground">
                     Getting you a local Dentovox number…
+                  </p>
+                ) : numberNeedsTerms ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Sign the agreement below and we&apos;ll get you your number. It comes
+                    first because patients can call as soon as you have one.
                   </p>
                 ) : numberNeedsPlan ? (
                   <div className="mt-3 rounded-md border border-teal-200 bg-teal-50 p-3">
@@ -574,6 +621,11 @@ function PhoneStep({ state, saving, onSave }: StepProps) {
             )}
           </div>
         </label>
+        {mode === "forward" && numberNeedsTerms && !gettingNumber && (
+          <div className="rounded-lg border border-teal-200 p-4">
+            <BaaStep saving={signing} onSave={signTerms} onContinue={getNumber} />
+          </div>
+        )}
         <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
           <input type="radio" checked={mode === "skip"} onChange={() => setMode("skip")} className="mt-1" />
           <div>

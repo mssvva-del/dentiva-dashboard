@@ -5,6 +5,7 @@ import { ReactivationList } from "@/components/features/reactivation-list";
 import { ReactivationRoi } from "@/components/features/reactivation-roi";
 import { CampaignsPanel } from "@/components/features/campaigns-panel";
 import { ReactivationSources } from "@/components/features/reactivation-sources";
+import { BaaNotice } from "@/components/features/baa-notice";
 import { FaqBlock } from "@/components/features/faq-block";
 import { FAQ_REACTIVATION } from "@/lib/faq-content";
 
@@ -17,6 +18,7 @@ export default function ReactivationPage() {
           title="Reactivation"
           subtitle="Lapsed patients your AI can call back to re-book."
         />
+        <BaaNotice />
         <ReactivationSources />
         <ReactivationRoi />
         <CampaignsPanel />
